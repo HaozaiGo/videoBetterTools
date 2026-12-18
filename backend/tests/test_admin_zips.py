@@ -1445,7 +1445,7 @@ def test_workflow_zip_keeps_duplicate_inputs_and_languages_separate(tmp_path, mo
         db.add(User(id="u", email="u@example.com", name="Test", role="user", status="active"))
         for index in (1, 2):
             extras = []
-            for name in ("en.mp4", "clean.mp4", "original.srt", "ja.mp4", "en.srt", "ko.srt"):
+            for name in ("en.mp4", "clean.mp4", "original.srt", "ja.mp4", "en.srt", "ko.srt", "ja.m4a", "dubbing.json"):
                 key = f"{index}-{name}"
                 (tmp_path / key).write_bytes(key.encode())
                 expected[f"{index:03d}-同名/{name}"] = key.encode()
@@ -1472,3 +1472,19 @@ def test_workflow_zip_keeps_duplicate_inputs_and_languages_separate(tmp_path, mo
         assert len(z.namelist()) == len(expected) + 1
         for name, contents in expected.items():
             assert z.read(name) == contents
+
+
+def test_dubbing_adds_required_exports_and_deduplicates() -> None:
+    params = {"targetLanguage": "ja", "dubLanguages": ["es", "es", "ja"], "targetLanguages": ["ko"]}
+    services._normalize_dubbing(params)
+    assert params["targetLanguages"] == ["ko", "es", "ja"]
+    assert params["hardSubtitleLanguages"] == ["ja", "es"]
+    assert params["dubLanguages"] == ["es", "ja"]
+    assert params["generateSrt"] and params["dubMix"] == "music"
+
+
+@pytest.mark.parametrize("overrides", [{"dubLanguages": ["../../unsafe"]}, {"dubVoice": "/tmp/wav"}, {"dubMix": "bad"}])
+def test_invalid_dubbing_plan_rejected_before_queue(overrides) -> None:
+    with pytest.raises(services.HTTPException) as exc:
+        services._normalize_dubbing({"dubLanguages": ["en"], **overrides})
+    assert exc.value.status_code == 400

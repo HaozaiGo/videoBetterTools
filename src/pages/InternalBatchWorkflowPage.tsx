@@ -128,6 +128,9 @@ export function InternalBatchWorkflowPage() {
   const [hardSubtitleLanguages, setHardSubtitleLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
   const targetLanguage = hardSubtitleLanguages[0];
   const [targetLanguages, setTargetLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
+  const [dubLanguages, setDubLanguages] = useState<TranslateTargetLanguage[]>([]);
+  const [dubVoice, setDubVoice] = useState("warm");
+  const [dubMix, setDubMix] = useState("music");
   const [subtitlePlacement, setSubtitlePlacement] = useState<"bottom" | "middle-lower" | "top">("bottom");
   const [keepAudio, setKeepAudio] = useState(true);
   const [priority, setPriority] = useState<"standard" | "express">("standard");
@@ -170,6 +173,11 @@ export function InternalBatchWorkflowPage() {
   const showOpenCvControls = modelAdapter === "opencv-inpaint";
 
   const generateMultiLanguageSrt = targetLanguages.length > 0;
+  const chooseDubbing = (languages: TranslateTargetLanguage[]) => {
+    setDubLanguages(languages);
+    setTargetLanguages((current) => Array.from(new Set([...current, ...languages])));
+    setHardSubtitleLanguages((current) => Array.from(new Set([...current, ...languages])));
+  };
   const toggleLanguage = (language: TranslateTargetLanguage, format: "video" | "srt") => {
     const update = format === "video" ? setHardSubtitleLanguages : setTargetLanguages;
     update((current) => {
@@ -439,6 +447,7 @@ export function InternalBatchWorkflowPage() {
               targetLanguage,
               hardSubtitleLanguages,
               targetLanguages,
+              ...(dubLanguages.length ? { dubLanguages, dubVoice, dubMix } : {}),
               generateSrt: generateMultiLanguageSrt,
               generateMultiLanguageSrt,
               subtitlePlacement,
@@ -756,13 +765,14 @@ export function InternalBatchWorkflowPage() {
           ) : null}
           <div className="internal-settings-group">
             <strong>输出语言</strong>
-            <p className="language-hint">原文和时间轴自动保存为 original.srt。可另选翻译 SRT，至少保留一种硬字幕语言。</p>
+            <p className="language-hint">原文和时间轴保存为 original.srt。勾选配音会同时选中对应的硬字幕和 SRT，取消配音后可单独调整。</p>
             <table className="batch-languages">
               <thead>
                 <tr>
                   <th scope="col">语言</th>
                   <th scope="col">硬字幕 {hardSubtitleLanguages.length}</th>
                   <th scope="col">SRT {targetLanguages.length}</th>
+                  <th scope="col">配音 {dubLanguages.length}</th>
                 </tr>
               </thead>
               <tbody>
@@ -773,12 +783,16 @@ export function InternalBatchWorkflowPage() {
                     </th>
                     <td>
                       <input type="checkbox" aria-label={label + "硬字幕视频"} checked={hardSubtitleLanguages.includes(value)}
-                        disabled={hardSubtitleLanguages.length === 1 && targetLanguage === value}
+                        disabled={dubLanguages.includes(value) || (hardSubtitleLanguages.length === 1 && targetLanguage === value)}
                         onChange={() => toggleLanguage(value, "video")} />
                     </td>
                     <td>
                       <input type="checkbox" aria-label={label + " SRT"} checked={targetLanguages.includes(value)}
-                        onChange={() => toggleLanguage(value, "srt")} />
+                        disabled={dubLanguages.includes(value)} onChange={() => toggleLanguage(value, "srt")} />
+                    </td>
+                    <td>
+                      <input type="checkbox" aria-label={label + "配音"} checked={dubLanguages.includes(value)}
+                        onChange={(event) => chooseDubbing(event.target.checked ? [...dubLanguages, value] : dubLanguages.filter((item) => item !== value))} />
                     </td>
                   </tr>
                 ))}
@@ -787,8 +801,37 @@ export function InternalBatchWorkflowPage() {
             <div className="language-actions">
               <button type="button" onClick={() => setTargetLanguages([...hardSubtitleLanguages])}>SRT 同视频</button>
               <button type="button" onClick={() => setTargetLanguages(translateTargetLanguages.map(({ value }) => value))}>全选 SRT</button>
-              <button type="button" onClick={() => setTargetLanguages([])}>清空 SRT</button>
+              <button type="button" onClick={() => setTargetLanguages([...dubLanguages])}>{dubLanguages.length ? "仅配音 SRT" : "清空 SRT"}</button>
+              <button type="button" onClick={() => chooseDubbing([...targetLanguages])} disabled={!targetLanguages.length}>按 SRT 配音</button>
+              <button type="button" onClick={() => chooseDubbing([])} disabled={!dubLanguages.length}>取消全部配音</button>
             </div>
+            {dubLanguages.length > 0 && (
+              <div className="dub-settings">
+                <strong>多语言配音</strong>
+                <label>
+                  配音音色
+                  <select value={dubVoice} onChange={(event) => setDubVoice(event.target.value)}>
+                    <option value="warm">温暖女声</option>
+                    <option value="bright">活力女声</option>
+                    <option value="deep">低沉男声</option>
+                    <option value="steady">沉稳男声</option>
+                    <option value="original">保留原音色</option>
+                  </select>
+                </label>
+                {dubVoice === "original" && (
+                  <p className="language-hint">请仅使用已获授权的声音。每条视频提取一段参考人声，所有语言共用。没有足够清晰的人声时使用温暖女声。</p>
+                )}
+                <label>
+                  配音视频混音
+                  <select value={dubMix} onChange={(event) => setDubMix(event.target.value)}>
+                    <option value="music">保留背景音乐，去除原人声</option>
+                    <option value="replace">只留新配音</option>
+                    <option value="overlay">压低原音频，叠加配音</option>
+                  </select>
+                </label>
+                <p className="language-hint">按字幕起止时间逐句配音，无音轨时仅输出新配音。ZIP 附纯配音 M4A 和实际音色、混音记录。</p>
+              </div>
+            )}
             <label>
               字幕位置
               <select value={subtitlePlacement} onChange={(event) => setSubtitlePlacement(event.target.value as "bottom" | "middle-lower" | "top")}>
@@ -806,7 +849,7 @@ export function InternalBatchWorkflowPage() {
             </label>
             <label className="checkbox-field">
               <input type="checkbox" checked={keepAudio} onChange={(event) => setKeepAudio(event.target.checked)} />
-              保留原音频
+              {dubLanguages.length ? "清版及未配音视频保留原音频" : "保留原音频"}
             </label>
           </div>
           <div className="internal-workflow-summary">
@@ -862,7 +905,7 @@ export function InternalBatchWorkflowPage() {
           </button>
           <p className="fine-print">
             每条视频单独存放在 ZIP 的一个文件夹中，包含{runSubtitleRemoval ? " 1 份清版、" : " "}
-            1 份原文 SRT、{hardSubtitleLanguages.length} 份硬字幕视频和 {targetLanguages.length} 份翻译 SRT。任务预览使用{translateLanguageLabel(targetLanguage)}。
+            1 份原文 SRT、{hardSubtitleLanguages.length} 份硬字幕视频和 {targetLanguages.length} 份翻译 SRT。{dubLanguages.length > 0 && `其中 ${dubLanguages.length} 份视频含配音，另附 ${dubLanguages.length} 条纯配音音轨。`}任务预览使用{translateLanguageLabel(targetLanguage)}。
           </p>
         </aside>
       </section>

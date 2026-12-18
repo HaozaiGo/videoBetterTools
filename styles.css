@@ -1093,8 +1093,16 @@ textarea:focus {
   font-weight: 600;
 }
 
+.dub-settings {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--soft, #f4f7fa);
+}
+
 .batch-languages th:first-child {
-  width: 40%;
+  width: 34%;
   text-align: left;
 }
 

@@ -292,6 +292,8 @@ def failure_reason_for_task(task: Task) -> str:
         return "输入文件不存在或已过期，请重新上传后再试。"
     if "cuda_out_of_memory" in haystack or "cuda out of memory" in haystack or "outofmemoryerror" in haystack:
         return "GPU 显存不足导致模型退出。建议点击“单卡重跑”，或降低并发后重试。"
+    if "dubbing_failed" in haystack:
+        return "配音生成失败，请检查字幕内容和原片音轨后重试。"
     if "ocr_no_segments" in haystack:
         return "未读到画面字幕。请重新框选完整字幕行，或在有配音时选择智能识别。"
     if "asr_no_segments" in haystack or "speech recognition returned no subtitle segments" in haystack:
@@ -587,7 +589,7 @@ def _subtitle_artifact_entries(task: Task, index: int, used_names: set[str]) -> 
         suffix = Path(filename).suffix or ".srt"
         directory = _workflow_zip_directory(task, index)
         if directory:
-            if not re.fullmatch(r"(?:clean|[a-z]{2})[.]mp4|(?:original|[a-z]{2})[.]srt", filename):
+            if not re.fullmatch(r"(?:clean|[a-z]{2})[.]mp4|(?:original|[a-z]{2})[.]srt|[a-z]{2}[.]m4a|dubbing[.]json", filename):
                 raise HTTPException(status_code=409, detail="Invalid subtitle output filename")
             zip_name = directory + filename
         else:
@@ -1831,11 +1833,35 @@ def complete_multipart_upload(db: Session, user_id: str, upload_id: str) -> Asse
     return asset
 
 
+def _normalize_dubbing(params: dict) -> None:
+    supported = set("en ja ko es fr de pt ru it vi th id ar hi".split())
+    def languages(key: str) -> list[str]:
+        values = params.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(v, str) or v not in supported for v in values):
+            raise HTTPException(status_code=400, detail="不支持的配音或字幕语言")
+        return list(dict.fromkeys(values))
+
+    dub = languages("dubLanguages")
+    if not dub:
+        return
+    if params.setdefault("dubVoice", "warm") not in ("warm", "bright", "deep", "steady", "original"):
+        raise HTTPException(status_code=400, detail="不支持的配音音色")
+    if params.setdefault("dubMix", "music") not in ("music", "replace", "overlay"):
+        raise HTTPException(status_code=400, detail="不支持的混音方式")
+    primary = params.get("targetLanguage") or dub[0]
+    if not isinstance(primary, str) or primary not in supported:
+        raise HTTPException(status_code=400, detail="不支持的主语言")
+    params.update(dubLanguages=dub, targetLanguage=primary, generateSrt=True, generateMultiLanguageSrt=True,
+                  hardSubtitleLanguages=list(dict.fromkeys([primary] + languages("hardSubtitleLanguages") + dub)),
+                  targetLanguages=list(dict.fromkeys(languages("targetLanguages") + dub)))
+
+
 def create_task(db: Session, user_id: str, tool_slug: str, input_asset_id: str, params: dict, at_front: bool = False) -> Task:
     # Only the result worker may attach storage keys to a batch download.
     params = dict(params or {})
     params.pop("subtitleArtifacts", None)
     if tool_slug == "subtitle-translate-workflow":
+        _normalize_dubbing(params)
         if params.setdefault("subtitleSource", "auto") not in ("auto", "ocr", "asr"):
             raise HTTPException(status_code=400, detail="不支持的字幕来源")
     tool = get_tool(tool_slug)
