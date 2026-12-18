@@ -290,7 +290,16 @@ jobs:
           fi
 
           set_env_value STORAGE_BACKEND tos
-          set_env_value MODEL_PLAZA_GPU_API_URL https://piankexiu.uniphore-ai.com
+          # Keep the per-host GPU route across releases and shared .env refreshes.
+          gpu_api_url=https://piankexiu.uniphore-ai.com
+          if [ -f "$DEPLOY_DIR/shared/gpu-api-url" ]; then
+            gpu_api_url="$(cat "$DEPLOY_DIR/shared/gpu-api-url")"
+            if ! [[ "$gpu_api_url" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+              echo "Invalid GPU endpoint in shared/gpu-api-url" >&2
+              exit 1
+            fi
+          fi
+          set_env_value MODEL_PLAZA_GPU_API_URL "$gpu_api_url"
           set_env_value WORKER_REPLICAS 8
           set_env_value RESULT_WORKER_REPLICAS 8
           set_env_value ASSET_RETENTION_HOURS 384
