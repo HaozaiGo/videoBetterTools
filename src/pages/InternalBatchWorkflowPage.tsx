@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createTask, getBootstrap, getInternalBatchDownloadManifest, getInternalBatchStatus, retryInternalBatchTasks, uploadAsset, type InternalBatchDownloadManifest } from "../api/client";
 import { InternalBatchDownloadParts } from "../components/InternalBatchDownloadParts";
 import { formatCredits } from "../lib/format";
-import { translateTargetLanguages, type TranslateTargetLanguage } from "../lib/translate-languages";
+import { translateLanguageLabel, translateTargetLanguages, type TranslateTargetLanguage } from "../lib/translate-languages";
 import type { BootstrapState, InternalBatchStatus, WatermarkRegion } from "../types";
 import { estimateCredits } from "../tool-config.js";
 
@@ -121,8 +121,8 @@ export function InternalBatchWorkflowPage() {
   const [activeBatch, setActiveBatch] = useState<{ id: string; name: string; status?: InternalBatchStatus } | null>(null);
   const [downloadManifest, setDownloadManifest] = useState<InternalBatchDownloadManifest | null>(null);
   const [runSubtitleRemoval, setRunSubtitleRemoval] = useState(true);
-  const [generateMultiLanguageSrt, setGenerateMultiLanguageSrt] = useState(true);
-  const [targetLanguage, setTargetLanguage] = useState<TranslateTargetLanguage>("en");
+  const [hardSubtitleLanguages, setHardSubtitleLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
+  const targetLanguage = hardSubtitleLanguages[0];
   const [targetLanguages, setTargetLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
   const [subtitlePlacement, setSubtitlePlacement] = useState<"bottom" | "middle-lower" | "top">("bottom");
   const [keepAudio, setKeepAudio] = useState(true);
@@ -165,13 +165,15 @@ export function InternalBatchWorkflowPage() {
   const showMaskPadding = modelAdapter !== "ffmpeg-delogo";
   const showOpenCvControls = modelAdapter === "opencv-inpaint";
 
-  const toggleTargetLanguage = (language: TranslateTargetLanguage) => {
-    setTargetLanguages((current) => (current.includes(language) ? current.filter((item) => item !== language) : [...current, language]));
+  const generateMultiLanguageSrt = targetLanguages.length > 0;
+  const toggleLanguage = (language: TranslateTargetLanguage, format: "video" | "srt") => {
+    const update = format === "video" ? setHardSubtitleLanguages : setTargetLanguages;
+    update((current) => {
+      if (!current.includes(language)) return [...current, language];
+      if (format === "video" && current.length === 1) return current;
+      return current.filter((item) => item !== language);
+    });
   };
-
-  useEffect(() => {
-    setTargetLanguages((current) => (current.includes(targetLanguage) ? current : [targetLanguage, ...current]));
-  }, [targetLanguage]);
 
   useEffect(() => {
     if (modelAdapter === "ffmpeg-delogo" && maskStrategy !== "rectangle") {
@@ -430,7 +432,8 @@ export function InternalBatchWorkflowPage() {
               internalBatchTotal: files.length,
               internalBatchIndex: index + 1,
               targetLanguage,
-              targetLanguages: generateMultiLanguageSrt ? (targetLanguages.length ? targetLanguages : [targetLanguage]) : [targetLanguage],
+              hardSubtitleLanguages,
+              targetLanguages,
               generateSrt: generateMultiLanguageSrt,
               generateMultiLanguageSrt,
               subtitlePlacement,
@@ -671,11 +674,7 @@ export function InternalBatchWorkflowPage() {
           </label>
           <label className="checkbox-field">
             <input type="checkbox" checked={runSubtitleRemoval} onChange={(event) => setRunSubtitleRemoval(event.target.checked)} />
-            先去字幕生成清版视频
-          </label>
-          <label className="checkbox-field">
-            <input type="checkbox" checked={generateMultiLanguageSrt} onChange={(event) => setGenerateMultiLanguageSrt(event.target.checked)} />
-            生成多国语言 SRT
+            擦除原字幕并保留清版视频
           </label>
           {runSubtitleRemoval ? (
             <div className="internal-settings-group">
@@ -735,30 +734,40 @@ export function InternalBatchWorkflowPage() {
             </div>
           ) : null}
           <div className="internal-settings-group">
-            <strong>翻译参数</strong>
-            <label>
-              硬字幕视频语言
-              <select value={targetLanguage} onChange={(event) => setTargetLanguage(event.target.value as TranslateTargetLanguage)}>
-                {translateTargetLanguages.map((language) => (
-                  <option key={language.value} value={language.value}>
-                    {language.label}
-                  </option>
+            <strong>输出语言</strong>
+            <p className="language-hint">每种硬字幕语言生成一份 MP4，SRT 可单独勾选。至少保留一种视频语言。</p>
+            <table className="batch-languages">
+              <thead>
+                <tr>
+                  <th scope="col">语言</th>
+                  <th scope="col">硬字幕 {hardSubtitleLanguages.length}</th>
+                  <th scope="col">SRT {targetLanguages.length}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {translateTargetLanguages.map(({ value, label }) => (
+                  <tr key={value}>
+                    <th scope="row">
+                      {label}{targetLanguage === value && <span>预览</span>}
+                    </th>
+                    <td>
+                      <input type="checkbox" aria-label={label + "硬字幕视频"} checked={hardSubtitleLanguages.includes(value)}
+                        disabled={hardSubtitleLanguages.length === 1 && targetLanguage === value}
+                        onChange={() => toggleLanguage(value, "video")} />
+                    </td>
+                    <td>
+                      <input type="checkbox" aria-label={label + " SRT"} checked={targetLanguages.includes(value)}
+                        onChange={() => toggleLanguage(value, "srt")} />
+                    </td>
+                  </tr>
                 ))}
-              </select>
-            </label>
-            {generateMultiLanguageSrt ? (
-              <div className="internal-language-grid">
-                <span>SRT 语言</span>
-                <div>
-                  {translateTargetLanguages.map((language) => (
-                    <label key={language.value} className="checkbox-field compact-checkbox">
-                      <input type="checkbox" checked={targetLanguages.includes(language.value)} onChange={() => toggleTargetLanguage(language.value)} />
-                      {language.label}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+              </tbody>
+            </table>
+            <div className="language-actions">
+              <button type="button" onClick={() => setTargetLanguages([...hardSubtitleLanguages])}>SRT 同视频</button>
+              <button type="button" onClick={() => setTargetLanguages(translateTargetLanguages.map(({ value }) => value))}>全选 SRT</button>
+              <button type="button" onClick={() => setTargetLanguages([])}>清空 SRT</button>
+            </div>
             <label>
               字幕位置
               <select value={subtitlePlacement} onChange={(event) => setSubtitlePlacement(event.target.value as "bottom" | "middle-lower" | "top")}>
@@ -831,11 +840,8 @@ export function InternalBatchWorkflowPage() {
             {!files.length ? "先上传视频" : !batchName.trim() ? "先输入批次名称" : available < totalEstimate ? "余额不足" : submitMutation.isPending ? "正在创建..." : `创建 ${files.length} 个工作流任务`}
           </button>
           <p className="fine-print">
-            {generateMultiLanguageSrt
-              ? "每个视频会生成硬字幕视频，并把多语言 SRT 一起放入 ZIP。"
-              : runSubtitleRemoval
-                ? "每个视频会先去除原字幕，再对处理后的视频生成目标语言硬字幕。"
-                : "每个视频会跳过去字幕，直接基于源视频生成目标语言硬字幕。"}
+            每条视频单独存放在 ZIP 的一个文件夹中，包含{runSubtitleRemoval ? " 1 份清版、" : " "}
+            {hardSubtitleLanguages.length} 份硬字幕视频和 {targetLanguages.length} 份 SRT。任务预览使用{translateLanguageLabel(targetLanguage)}。
           </p>
         </aside>
       </section>

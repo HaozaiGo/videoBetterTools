@@ -1433,3 +1433,42 @@ def test_admin_internal_batch_zips_lists_active_partial_zip_as_processing(monkey
     assert item["batchId"] == "partial-batch"
     assert item["zipStage"] == "gpu"
     assert item["zipJob"]["state"] == "started"
+
+
+def test_workflow_zip_keeps_duplicate_inputs_and_languages_separate(tmp_path, monkeypatch) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(services.settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(services, "storage", FakeLocalStorage(tmp_path))
+    expected = {}
+    with Session(engine) as db:
+        db.add(User(id="u", email="u@example.com", name="Test", role="user", status="active"))
+        for index in (1, 2):
+            extras = []
+            for name in ("en.mp4", "clean.mp4", "ja.mp4", "en.srt", "ko.srt"):
+                key = f"{index}-{name}"
+                (tmp_path / key).write_bytes(key.encode())
+                expected[f"{index:03d}-同名/{name}"] = key.encode()
+                if name != "en.mp4":
+                    extras.append({"filename": name, "storage_key": key, "size_bytes": len(key)})
+            for kind in ("video", "result"):
+                db.add(Asset(
+                    id=f"{index}-{kind}", user_id="u", kind=kind, original_name="同名.mp4",
+                    mime_type="video/mp4", storage_key=f"{index}-en.mp4" if kind == "result" else f"{index}-input.mp4",
+                    url="/uploads/video.mp4", size_bytes=8, duration_seconds=1, expires_at=now() + timedelta(days=1),
+                ))
+            db.add(Task(
+                id=f"task-{index}", user_id="u", tool_slug="subtitle-translate-workflow",
+                input_asset_id=f"{index}-video", output_asset_id=f"{index}-result", status="succeeded",
+                params={"internalBatchId": "batch", "internalBatchIndex": index, "internalBatchTotal": 2,
+                        "internalBatchName": "测试", "hardSubtitleLanguages": ["en", "ja"],
+                        "targetLanguage": "en", "subtitleArtifacts": extras},
+                estimated_credits=1, frozen_credits=0, charged_credits=1, provider="mock",
+                provider_job_id=f"provider-{index}", progress_percent=100, completed_at=now(),
+            ))
+        db.commit()
+        archive = create_internal_batch_zip(db, "u", "batch")
+    with zipfile.ZipFile(archive["path"]) as z:
+        assert len(z.namelist()) == len(expected) + 1
+        for name, contents in expected.items():
+            assert z.read(name) == contents

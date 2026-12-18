@@ -518,6 +518,7 @@ def _finalize_remote_gpu_result(task_id: str, provider_job_id: str, result: dict
                         "url": stored.public_url,
                         "mime_type": str(result.get("mime_type") or "video/mp4"),
                         "size_bytes": stored.size,
+                        **({"subtitle_artifacts": status["subtitle_artifacts"]} if status.get("subtitle_artifacts") else {}),
                     }
                 download_remote_video_result(remote_job_id, local_path)
                 return _finalize_result_payload(
@@ -550,6 +551,7 @@ def _finalize_remote_gpu_result(task_id: str, provider_job_id: str, result: dict
                             "url": stored.public_url,
                             "mime_type": str(result.get("mime_type") or "video/mp4"),
                             "size_bytes": stored.size,
+                            **({"subtitle_artifacts": status["subtitle_artifacts"]} if status.get("subtitle_artifacts") else {}),
                         }
                     download_remote_video_result(remote_job_id, local_path)
                     return _finalize_result_payload(

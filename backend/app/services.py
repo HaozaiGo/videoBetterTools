@@ -93,6 +93,7 @@ def clear_remote_gpu_retry_params(params: dict) -> dict:
     updated = dict(params or {})
     for key in (
         "remoteGpuJobId",
+        "subtitleArtifacts",
         "remoteGpuJobType",
         "remoteGpuSubmittedAt",
         "remote_gpu_job_id",
@@ -512,8 +513,10 @@ def _internal_batch_zip_entries(db: Session, user_id: str, batch_id: str, allow_
         else:
             raise HTTPException(status_code=404, detail=f"task result not ready: {task.id}")
 
-        base_name = safe_storage_name(task_result_download_name(task))
-        zip_name = f"{index:03d}-{base_name}"
+        base_name = safe_storage_name(task_result_download_name(task)).replace(":", "-")
+        directory = _workflow_zip_directory(task, index)
+        primary = (task.params or {}).get("targetLanguage") or "en"
+        zip_name = f"{directory}{primary}.mp4" if directory else f"{index:03d}-{base_name}"
         duplicate_index = 1
         while zip_name in used_names:
             zip_name = f"{index:03d}-{task.id[:8]}-{duplicate_index}-{base_name}"
@@ -549,6 +552,20 @@ def _internal_batch_zip_entries(db: Session, user_id: str, batch_id: str, allow_
     return batch, task_summaries, entries
 
 
+def _workflow_zip_directory(task: Task, index: int) -> str:
+    params = task.params or {}
+    if not params.get("hardSubtitleLanguages") and not any(
+        isinstance(a, dict) and a.get("kind") for a in (params.get("subtitleArtifacts") or [])
+    ):
+        return ""
+    language = params.get("targetLanguage") or "en"
+    if not isinstance(language, str) or not re.fullmatch("[a-z]{2}", language):
+        raise HTTPException(status_code=409, detail="Invalid video language")
+    name = task.input_asset.original_name if task.input_asset else task.id
+    stem = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "-", Path(name or task.id).stem).strip(" .")[:55]
+    return f"{index:03d}-{stem or 'video'}/"
+
+
 def _subtitle_artifact_entries(task: Task, index: int, used_names: set[str]) -> list[dict]:
     params = task.params if isinstance(task.params, dict) else {}
     artifacts = params.get("subtitleArtifacts")
@@ -566,7 +583,13 @@ def _subtitle_artifact_entries(task: Task, index: int, used_names: set[str]) -> 
         language = safe_storage_name(str(artifact.get("language") or "subtitle")).removesuffix(".srt") or "subtitle"
         filename = safe_storage_name(str(artifact.get("filename") or f"{language}.srt"))
         suffix = Path(filename).suffix or ".srt"
-        zip_name = f"{index:03d}-{base_stem}-{language}{suffix}"
+        directory = _workflow_zip_directory(task, index)
+        if directory:
+            if not re.fullmatch(r"(?:clean|[a-z]{2})[.]mp4|[a-z]{2}[.]srt", filename):
+                raise HTTPException(status_code=409, detail="Invalid subtitle output filename")
+            zip_name = directory + filename
+        else:
+            zip_name = f"{index:03d}-{base_stem}-{language}{suffix}".replace(":", "-")
         duplicate_index = 1
         while zip_name in used_names:
             zip_name = f"{index:03d}-{task.id[:8]}-{duplicate_index}-{base_stem}-{language}{suffix}"
@@ -965,7 +988,7 @@ def _internal_batch_zip_summary(batch: dict, task_summaries: list[dict], selecte
         "partCount": selected_part["partCount"],
         "partMaxBytes": max(1, int(settings.internal_batch_zip_part_max_bytes)),
         "partMaxFiles": max(1, int(settings.internal_batch_zip_part_max_files)),
-        "includedTaskIds": [entry["task_id"] for entry in selected_part["entries"]],
+        "includedTaskIds": list(dict.fromkeys(entry["task_id"] for entry in selected_part["entries"])),
         "skippedTasks": [task for task in task_summaries if task["status"] != "succeeded" or task.get("resultMissingReason")],
     }
 
@@ -1807,6 +1830,9 @@ def complete_multipart_upload(db: Session, user_id: str, upload_id: str) -> Asse
 
 
 def create_task(db: Session, user_id: str, tool_slug: str, input_asset_id: str, params: dict, at_front: bool = False) -> Task:
+    # Only the result worker may attach storage keys to a batch download.
+    params = dict(params or {})
+    params.pop("subtitleArtifacts", None)
     tool = get_tool(tool_slug)
     if tool is None or tool["status"] != "online":
         raise HTTPException(status_code=400, detail="tool is not available")

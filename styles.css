@@ -1070,21 +1070,65 @@ textarea:focus {
   font-weight: 950;
 }
 
-.internal-language-grid {
-  display: grid;
-  gap: 8px;
-}
-
-.internal-language-grid > span {
+.language-hint {
+  margin: 0;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
-.internal-language-grid > div {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 10px;
+.batch-languages {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.batch-languages :is(td, th) {
+  padding: 4px 0;
+  height: 32px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.batch-languages th:first-child {
+  width: 40%;
+  text-align: left;
+}
+
+.batch-languages span {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.batch-languages input[type=checkbox] {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.language-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.language-actions button {
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .compact-checkbox {

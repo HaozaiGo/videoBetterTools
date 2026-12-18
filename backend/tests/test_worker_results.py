@@ -335,6 +335,7 @@ def test_finalize_remote_gpu_result_streams_gpu_result_to_remote_storage(monkeyp
 
 
 def test_finalize_remote_gpu_result_recovers_upload_timeout_from_gpu_cache(monkeypatch, tmp_path) -> None:
+    artifacts = [{"filename": "es.srt", "storage_key": "exports/es.srt"}]
     fake_storage = FakeStorage()
     callbacks: list[dict] = []
 
@@ -364,6 +365,7 @@ def test_finalize_remote_gpu_result_recovers_upload_timeout_from_gpu_cache(monke
         "get_remote_video_job",
         lambda job_id: {
             "status": "failed",
+            "subtitle_artifacts": artifacts,
             "error": "RESULT_UPLOAD_TIMEOUT: 结果上传超过 1800s，视频已生成但上传对象存储超时",
         },
     )
@@ -378,6 +380,7 @@ def test_finalize_remote_gpu_result_recovers_upload_timeout_from_gpu_cache(monke
         },
     )
 
+    assert finalized["subtitle_artifacts"] == artifacts
     assert finalized["storage_key"] == "model-plaza/output/videos/result.mp4"
     assert finalized["size_bytes"] == len(b"recovered-video")
     assert fake_storage.saved == []
