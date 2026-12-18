@@ -27,6 +27,7 @@ type BatchItem = {
 };
 
 type SubtitleModelAdapter = "propainter" | "opencv-inpaint" | "ffmpeg-delogo";
+type SubtitleSource = "auto" | "ocr" | "asr";
 type SubtitleMaskStrategy = "subtitle-text" | "dark-subtitle-line" | "rectangle";
 type InpaintMethod = "telea" | "ns";
 
@@ -121,6 +122,9 @@ export function InternalBatchWorkflowPage() {
   const [activeBatch, setActiveBatch] = useState<{ id: string; name: string; status?: InternalBatchStatus } | null>(null);
   const [downloadManifest, setDownloadManifest] = useState<InternalBatchDownloadManifest | null>(null);
   const [runSubtitleRemoval, setRunSubtitleRemoval] = useState(true);
+  const [subtitleSource, setSubtitleSource] = useState<SubtitleSource>("auto");
+  const requiresRegion = runSubtitleRemoval || subtitleSource === "ocr";
+  const showRegion = runSubtitleRemoval || subtitleSource !== "asr";
   const [hardSubtitleLanguages, setHardSubtitleLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
   const targetLanguage = hardSubtitleLanguages[0];
   const [targetLanguages, setTargetLanguages] = useState<TranslateTargetLanguage[]>(["en"]);
@@ -385,7 +389,7 @@ export function InternalBatchWorkflowPage() {
       }
       const trimmedBatchName = batchName.trim();
       if (!trimmedBatchName) throw new Error("请先输入本次批量任务的总名称");
-      const firstMissingIndex = runSubtitleRemoval ? files.findIndex((file, index) => !(regionsByFileId[fileBatchId(file, index)] || []).length) : -1;
+      const firstMissingIndex = requiresRegion ? files.findIndex((file, index) => !(regionsByFileId[fileBatchId(file, index)] || []).length) : -1;
       if (firstMissingIndex >= 0) {
         setActiveIndex(firstMissingIndex);
         setIsSelecting(true);
@@ -418,7 +422,8 @@ export function InternalBatchWorkflowPage() {
             params: {
               duration,
               mode: "manual",
-              regions: runSubtitleRemoval ? regionsByFileId[id] : [],
+              regions: showRegion ? regionsByFileId[id] || [] : [],
+              subtitleSource,
               runSubtitleRemoval,
               removalTarget: "subtitle",
               modelAdapter,
@@ -511,7 +516,7 @@ export function InternalBatchWorkflowPage() {
       <section className="internal-workflow-head">
         <span>INTERNAL BATCH WORKFLOW</span>
         <h1>批量去字幕并翻译</h1>
-        <p>{runSubtitleRemoval ? "上传多条视频，逐条框选原字幕区域，选择目标语言后创建顺序处理任务。" : "上传多条视频，选择目标语言后直接创建翻译任务。"}</p>
+        <p>{requiresRegion ? "上传视频后，逐条框选完整字幕区域，再选择输出语言。" : "上传视频后选择输出语言，即可批量翻译。"}</p>
       </section>
 
       <section className="internal-workflow-grid">
@@ -562,7 +567,7 @@ export function InternalBatchWorkflowPage() {
                       <div>
                         <strong>{item.name}</strong>
                         <span>
-                          {formatBytes(item.size)} / {runSubtitleRemoval ? (itemRegions.length ? "已框选" : "待框选") : "无需框选"}
+                          {formatBytes(item.size)} / {showRegion ? (itemRegions.length ? "已框选" : requiresRegion ? "待框选" : "默认底部") : "无需框选"}
                         </span>
                       </div>
                       <div className="batch-file-progress">
@@ -575,7 +580,7 @@ export function InternalBatchWorkflowPage() {
                         <button
                           className="set-region-button"
                           type="button"
-                          disabled={submitMutation.isPending || !runSubtitleRemoval}
+                          disabled={submitMutation.isPending || !showRegion}
                           onClick={() => {
                             setActiveIndex(index);
                             setDraftRegion(null);
@@ -583,7 +588,7 @@ export function InternalBatchWorkflowPage() {
                             setNotice(itemRegions.length ? `正在查看第 ${index + 1} 个视频，可重新框选。` : `请为第 ${index + 1} 个视频框选字幕区域。`);
                           }}
                         >
-                          {runSubtitleRemoval ? (itemRegions.length ? "重设选区" : "设置选区") : "无需选区"}
+                          {showRegion ? (itemRegions.length ? "重设选区" : "设置选区") : "无需选区"}
                         </button>
                         <button className="remove-file-button" type="button" disabled={submitMutation.isPending} onClick={() => removeFile(index)}>
                           移除
@@ -596,7 +601,7 @@ export function InternalBatchWorkflowPage() {
             </div>
           ) : null}
 
-          {videoUrl && runSubtitleRemoval ? (
+          {videoUrl && showRegion ? (
             <section className="video-region-editor">
               <div className="video-preview-wrap">
                 <video ref={videoRef} src={videoUrl} controls playsInline preload="metadata" onLoadedData={updateMediaBox} onLoadedMetadata={updateMediaBox} />
@@ -672,6 +677,22 @@ export function InternalBatchWorkflowPage() {
             批次总名称
             <input value={batchName} onChange={(event) => setBatchName(event.target.value)} placeholder="例如：1688口播素材-0618" />
           </label>
+          <label>
+            字幕来源
+            <select value={subtitleSource} onChange={(event) => setSubtitleSource(event.target.value as SubtitleSource)}>
+              <option value="auto">智能识别（推荐）</option>
+              <option value="ocr">画面字幕 OCR</option>
+              <option value="asr">语音识别 ASR</option>
+            </select>
+          </label>
+          <p className="language-hint">
+            {subtitleSource === "auto"
+              ? "先识别画面字幕，未读到字幕时再识别语音。无音轨视频也可处理。"
+              : subtitleSource === "ocr"
+                ? "只读取框选区域的字幕，适合无配音视频。请避开台标和水印。"
+                : "只识别原视频中的语音。导出时静音不影响识别。"}
+            {!runSubtitleRemoval && subtitleSource === "auto" && "未框选时默认扫描画面底部 35%。"}
+          </p>
           <label className="checkbox-field">
             <input type="checkbox" checked={runSubtitleRemoval} onChange={(event) => setRunSubtitleRemoval(event.target.checked)} />
             擦除原字幕并保留清版视频
@@ -735,7 +756,7 @@ export function InternalBatchWorkflowPage() {
           ) : null}
           <div className="internal-settings-group">
             <strong>输出语言</strong>
-            <p className="language-hint">每种硬字幕语言生成一份 MP4，SRT 可单独勾选。至少保留一种视频语言。</p>
+            <p className="language-hint">原文和时间轴自动保存为 original.srt。可另选翻译 SRT，至少保留一种硬字幕语言。</p>
             <table className="batch-languages">
               <thead>
                 <tr>
@@ -841,7 +862,7 @@ export function InternalBatchWorkflowPage() {
           </button>
           <p className="fine-print">
             每条视频单独存放在 ZIP 的一个文件夹中，包含{runSubtitleRemoval ? " 1 份清版、" : " "}
-            {hardSubtitleLanguages.length} 份硬字幕视频和 {targetLanguages.length} 份 SRT。任务预览使用{translateLanguageLabel(targetLanguage)}。
+            1 份原文 SRT、{hardSubtitleLanguages.length} 份硬字幕视频和 {targetLanguages.length} 份翻译 SRT。任务预览使用{translateLanguageLabel(targetLanguage)}。
           </p>
         </aside>
       </section>

@@ -141,6 +141,8 @@ def _remote_gpu_failure_error_code(exc: Exception) -> str:
         return "RESULT_UPLOAD_TIMEOUT"
     if "cuda_out_of_memory" in haystack or "cuda out of memory" in haystack or "torch.outofmemoryerror" in haystack:
         return "CUDA_OUT_OF_MEMORY"
+    if "ocr_no_segments" in haystack:
+        return "OCR_NO_SEGMENTS"
     if "asr_no_segments" in haystack or "speech recognition returned no subtitle segments" in haystack:
         return "ASR_NO_SEGMENTS"
     if "video_decode_failed" in haystack or "invalid data found" in haystack or "moov atom not found" in haystack:

@@ -148,6 +148,7 @@ def test_subtitle_translate_workflow_submits_single_remote_gpu_job(monkeypatch) 
     assert result["remote_job_id"] == "remote-workflow-1"
     assert len(submitted) == 1
     assert submitted[0]["job_type"] == "subtitle_translate"
+    assert submitted[0]["params"]["subtitleSource"] == "auto"
     assert submitted[0]["input_storage_key"] == "model-plaza/input/videos/input.mp4"
     assert submitted[0]["output_key"] == "task-workflow-translated.mp4"
     assert submitted[0]["regions"] == [{"x": 0, "y": 0.75, "width": 1, "height": 0.08}]
@@ -180,6 +181,7 @@ def test_subtitle_translate_workflow_can_skip_subtitle_removal(monkeypatch) -> N
         {
             "_async_remote_gpu": True,
             "runSubtitleRemoval": False,
+            "subtitleSource": "ocr",
             "targetLanguage": "ja",
             "subtitlePlacement": "bottom",
             "keepAudio": True,
@@ -194,6 +196,7 @@ def test_subtitle_translate_workflow_can_skip_subtitle_removal(monkeypatch) -> N
             "params": {
                 "_async_remote_gpu": True,
                 "runSubtitleRemoval": False,
+                "subtitleSource": "ocr",
                 "targetLanguage": "ja",
                 "subtitlePlacement": "bottom",
                 "keepAudio": True,

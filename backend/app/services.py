@@ -292,6 +292,8 @@ def failure_reason_for_task(task: Task) -> str:
         return "输入文件不存在或已过期，请重新上传后再试。"
     if "cuda_out_of_memory" in haystack or "cuda out of memory" in haystack or "outofmemoryerror" in haystack:
         return "GPU 显存不足导致模型退出。建议点击“单卡重跑”，或降低并发后重试。"
+    if "ocr_no_segments" in haystack:
+        return "未读到画面字幕。请重新框选完整字幕行，或在有配音时选择智能识别。"
     if "asr_no_segments" in haystack or "speech recognition returned no subtitle segments" in haystack:
         return "未识别到可翻译语音/字幕。系统会优先保留已完成的去字幕结果；如需翻译，请检查原视频音轨或字幕区域。"
     if "result_upload_timeout" in haystack or "result upload exceeded total timeout" in haystack:
@@ -585,7 +587,7 @@ def _subtitle_artifact_entries(task: Task, index: int, used_names: set[str]) -> 
         suffix = Path(filename).suffix or ".srt"
         directory = _workflow_zip_directory(task, index)
         if directory:
-            if not re.fullmatch(r"(?:clean|[a-z]{2})[.]mp4|[a-z]{2}[.]srt", filename):
+            if not re.fullmatch(r"(?:clean|[a-z]{2})[.]mp4|(?:original|[a-z]{2})[.]srt", filename):
                 raise HTTPException(status_code=409, detail="Invalid subtitle output filename")
             zip_name = directory + filename
         else:
@@ -1833,6 +1835,9 @@ def create_task(db: Session, user_id: str, tool_slug: str, input_asset_id: str, 
     # Only the result worker may attach storage keys to a batch download.
     params = dict(params or {})
     params.pop("subtitleArtifacts", None)
+    if tool_slug == "subtitle-translate-workflow":
+        if params.setdefault("subtitleSource", "auto") not in ("auto", "ocr", "asr"):
+            raise HTTPException(status_code=400, detail="不支持的字幕来源")
     tool = get_tool(tool_slug)
     if tool is None or tool["status"] != "online":
         raise HTTPException(status_code=400, detail="tool is not available")

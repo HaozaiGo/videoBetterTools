@@ -1445,7 +1445,7 @@ def test_workflow_zip_keeps_duplicate_inputs_and_languages_separate(tmp_path, mo
         db.add(User(id="u", email="u@example.com", name="Test", role="user", status="active"))
         for index in (1, 2):
             extras = []
-            for name in ("en.mp4", "clean.mp4", "ja.mp4", "en.srt", "ko.srt"):
+            for name in ("en.mp4", "clean.mp4", "original.srt", "ja.mp4", "en.srt", "ko.srt"):
                 key = f"{index}-{name}"
                 (tmp_path / key).write_bytes(key.encode())
                 expected[f"{index:03d}-同名/{name}"] = key.encode()

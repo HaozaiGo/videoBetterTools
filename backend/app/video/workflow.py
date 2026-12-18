@@ -11,6 +11,7 @@ def _should_run_subtitle_removal(params: dict) -> bool:
 
 
 def process_subtitle_translate_workflow(input_storage_key: str, task_id: str, params: dict) -> dict:
+    params = {"subtitleSource": "auto", **params}
     subtitle_params = {
         **params,
         "_defer_result_upload": True,
